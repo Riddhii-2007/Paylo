@@ -1,6 +1,11 @@
+function normalizeCurrencyCode(currencyCode) {
+  return currencyCode === '₹' ? 'INR' : currencyCode
+}
+
 export function getCurrencyFractions(currencyCode) {
+  const resolved = normalizeCurrencyCode(currencyCode)
   try {
-    const fmt = new Intl.NumberFormat('en-US', { style: 'currency', currency: currencyCode })
+    const fmt = new Intl.NumberFormat('en-US', { style: 'currency', currency: resolved })
     return fmt.resolvedOptions().maximumFractionDigits
   } catch (e) {
     return 2 // fallback for custom symbols
@@ -27,11 +32,12 @@ export function formatMoney(minorUnits, currencyCode = 'INR') {
   if (typeof minorUnits !== 'number' || Number.isNaN(minorUnits)) {
     minorUnits = 0
   }
-  const major = toMajorUnits(minorUnits, currencyCode)
+  const resolved = normalizeCurrencyCode(currencyCode)
+  const major = toMajorUnits(minorUnits, resolved)
   
   let isIso = true
   try {
-    Intl.NumberFormat('en-US', { style: 'currency', currency: currencyCode })
+    Intl.NumberFormat('en-US', { style: 'currency', currency: resolved })
   } catch (e) {
     isIso = false
   }
@@ -44,12 +50,12 @@ export function formatMoney(minorUnits, currencyCode = 'INR') {
     return `${currencyCode} ${formatter.format(major)}`
   }
 
-  const locale = currencyCode === 'INR' ? 'en-IN' : 'en-US'
+  const locale = resolved === 'INR' ? 'en-IN' : 'en-US'
   const formatter = new Intl.NumberFormat(locale, {
     style: 'currency',
-    currency: currencyCode,
-    minimumFractionDigits: major % 1 === 0 ? 0 : getCurrencyFractions(currencyCode),
-    maximumFractionDigits: getCurrencyFractions(currencyCode),
+    currency: resolved,
+    minimumFractionDigits: major % 1 === 0 ? 0 : getCurrencyFractions(resolved),
+    maximumFractionDigits: getCurrencyFractions(resolved),
   })
   
   return formatter.format(major)
@@ -59,11 +65,12 @@ export function formatMoneyNoDecimals(minorUnits, currencyCode = 'INR') {
   if (typeof minorUnits !== 'number' || Number.isNaN(minorUnits)) {
     minorUnits = 0
   }
-  const major = Math.round(toMajorUnits(minorUnits, currencyCode))
+  const resolved = normalizeCurrencyCode(currencyCode)
+  const major = Math.round(toMajorUnits(minorUnits, resolved))
   
   let isIso = true
   try {
-    Intl.NumberFormat('en-US', { style: 'currency', currency: currencyCode })
+    Intl.NumberFormat('en-US', { style: 'currency', currency: resolved })
   } catch (e) {
     isIso = false
   }
@@ -75,10 +82,10 @@ export function formatMoneyNoDecimals(minorUnits, currencyCode = 'INR') {
     return `${currencyCode} ${formatter.format(major)}`
   }
 
-  const locale = currencyCode === 'INR' ? 'en-IN' : 'en-US'
+  const locale = resolved === 'INR' ? 'en-IN' : 'en-US'
   const formatter = new Intl.NumberFormat(locale, {
     style: 'currency',
-    currency: currencyCode,
+    currency: resolved,
     maximumFractionDigits: 0,
   })
   

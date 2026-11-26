@@ -142,7 +142,9 @@ export function calculatePace({
     } else {
       runsOutInDays = avgPerDay > 0 ? Math.floor(remaining / avgPerDay) : 0
       daysEarly = Math.max(0, daysLeft - runsOutInDays)
-      paceMessage = `At ${avgFormatted}/day you'll run out in ${runsOutInDays} days, about ${daysEarly} days early.`
+      const runOutUnit = runsOutInDays === 1 ? 'day' : 'days'
+      const earlyUnit = daysEarly === 1 ? 'day' : 'days'
+      paceMessage = `At ${avgFormatted}/day you'll run out in ${runsOutInDays} ${runOutUnit}, about ${daysEarly} ${earlyUnit} early.`
     }
   }
 
