@@ -9,23 +9,25 @@ import { i18n } from '../lib/i18n'
 import { db, initializeSettings } from '../lib/db'
 import { updateSettings } from '../hooks/useSettings'
 import { useTheme } from '../hooks/useTheme'
-import { getTodayStr, toMinorUnits, formatMoney, isValidDateString } from '../lib/format'
-import { addDays, validateAmount } from '../lib/cycle'
+import { getTodayStr, toMinorUnits, isValidDateString } from '../lib/format'
+import { addDays, validateAmount, getLargeAmountConfirmationMessage } from '../lib/cycle'
 import { CurrencyPickerSheet } from '../components/CurrencyPickerSheet'
+import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 
 export function Setup({ onComplete }) {
   const [step, setStep] = useState(1)
   const [theme, setTheme] = useTheme()
-  
+
   const [name, setName] = useState('')
   const [currency, setCurrency] = useState('₹')
   const [customCurrency, setCustomCurrency] = useState('')
   const [isCurrencyPickerOpen, setIsCurrencyPickerOpen] = useState(false)
   const [cycleDay, setCycleDay] = useState(22)
-  
+
   // First cycle states
   const [income, setIncome] = useState('')
   const [startDate, setStartDate] = useState(getTodayStr())
+  const [confirmLargeAmount, setConfirmLargeAmount] = useState(null)
 
   const activeCurrency = customCurrency || currency || '₹'
   const maxFutureDate = addDays(getTodayStr(), 7)
@@ -51,25 +53,35 @@ export function Setup({ onComplete }) {
     } else if (step === 2) {
       if (!isStep2Valid()) return
       const inc = income ? toMinorUnits(income, activeCurrency) : 0
-      
-      // Save settings
-      await initializeSettings()
-      await updateSettings({
-        name,
-        currency: activeCurrency,
-        cycleDay: cycleDay === 'last' ? 'last' : parseInt(cycleDay),
-        theme,
-        setupComplete: true
-      })
-      
-      // Save first cycle
-      await db.cycles.add({
-        startDate,
-        income: inc,
-        extras: []
-      })
-      
-      onComplete()
+      const doSave = async () => {
+        // Save settings
+        await initializeSettings()
+        await updateSettings({
+          name,
+          currency: activeCurrency,
+          cycleDay: cycleDay === 'last' ? 'last' : parseInt(cycleDay),
+          theme,
+          setupComplete: true
+        })
+
+        // Save first cycle
+        await db.cycles.add({
+          startDate,
+          income: inc,
+          extras: [],
+          createdAt: Date.now()
+        })
+
+        setConfirmLargeAmount(null)
+        onComplete()
+      }
+
+      const largeMsg = inc > 0 ? getLargeAmountConfirmationMessage(inc, 0, activeCurrency) : null
+      if (largeMsg) {
+        setConfirmLargeAmount({ message: largeMsg, onConfirm: doSave })
+      } else {
+        await doSave()
+      }
     }
   }
 
@@ -93,16 +105,16 @@ export function Setup({ onComplete }) {
       <div className="flex-1 flex flex-col">
         <AnimatePresence mode="wait">
           {step === 1 && (
-            <motion.div 
+            <motion.div
               key="step1"
               initial={{ opacity: 0, x: -20 }}
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: 20 }}
               className="flex flex-col gap-8"
             >
-              <Input 
-                label={i18n.setup.nameLabel} 
-                placeholder={i18n.setup.namePlaceholder} 
+              <Input
+                label={i18n.setup.nameLabel}
+                placeholder={i18n.setup.namePlaceholder}
                 value={name}
                 onChange={e => setName(e.target.value)}
               />
@@ -111,11 +123,11 @@ export function Setup({ onComplete }) {
                 <label className="text-sm text-navy/70 dark:text-silver-muted">{i18n.setup.currencyLabel}</label>
                 <div className="flex flex-wrap gap-2">
                   {CURRENCY_PRESETS.map(preset => (
-                    <Chip 
-                      key={preset} 
-                      label={preset} 
+                    <Chip
+                      key={preset}
+                      label={preset}
                       selected={currency === preset && !customCurrency}
-                      onClick={() => { setCurrency(preset); setCustomCurrency('') }} 
+                      onClick={() => { setCurrency(preset); setCustomCurrency('') }}
                     />
                   ))}
                   <button
@@ -157,7 +169,7 @@ export function Setup({ onComplete }) {
           )}
 
           {step === 2 && (
-            <motion.div 
+            <motion.div
               key="step2"
               initial={{ opacity: 0, x: -20 }}
               animate={{ opacity: 1, x: 0 }}
@@ -169,8 +181,8 @@ export function Setup({ onComplete }) {
                 <p className="text-sm text-navy/70 dark:text-silver-muted">When did your current money arrive, and how much was it? (You can skip this if you're not ready.)</p>
               </div>
 
-              <Input 
-                label="Start Date" 
+              <Input
+                label="Start Date"
                 type="date"
                 min="2000-01-01"
                 max={maxFutureDate}
@@ -179,8 +191,8 @@ export function Setup({ onComplete }) {
                 onChange={e => setStartDate(e.target.value)}
               />
 
-              <Input 
-                label="Total Amount Received" 
+              <Input
+                label="Total Amount Received"
                 type="number"
                 placeholder="0"
                 value={income}
@@ -192,7 +204,7 @@ export function Setup({ onComplete }) {
         </AnimatePresence>
       </div>
 
-      <CurrencyPickerSheet 
+      <CurrencyPickerSheet
         isOpen={isCurrencyPickerOpen}
         onClose={() => setIsCurrencyPickerOpen(false)}
         onSelect={(val) => {
@@ -210,8 +222,8 @@ export function Setup({ onComplete }) {
         {step === 2 ? (
           <Button variant="ghost" onClick={() => setStep(1)} className="px-4">Back</Button>
         ) : <div />}
-        <Button 
-          variant="primary" 
+        <Button
+          variant="primary"
           onClick={handleNext}
           disabled={step === 1 ? !isStep1Valid() : !isStep2Valid()}
           className="ml-auto w-32"
@@ -219,6 +231,15 @@ export function Setup({ onComplete }) {
           {step === 1 ? 'Next' : (!income ? 'Skip & Finish' : i18n.setup.finish)}
         </Button>
       </div>
+
+      <ConfirmDialog
+        isOpen={!!confirmLargeAmount}
+        title="Confirm amount"
+        description={confirmLargeAmount?.message}
+        confirmText="Yes, save"
+        onConfirm={confirmLargeAmount?.onConfirm}
+        onCancel={() => setConfirmLargeAmount(null)}
+      />
     </PageTransition>
   )
 }

@@ -6,7 +6,8 @@ import { Button } from './ui/Button'
 import { Chip } from './ui/Chip'
 import { ConfirmDialog } from './ui/ConfirmDialog'
 import { db } from '../lib/db'
-import { toMinorUnits, toMajorUnits, getTodayStr, formatMoney } from '../lib/format'
+import { toMinorUnits, toMajorUnits, getTodayStr } from '../lib/format'
+import { validateAmount, validateEntryDate } from '../lib/cycle'
 import { DEFAULT_CATEGORIES, saveCategory } from '../lib/categories'
 
 export function AddExpenseSheet({ isOpen, onClose, currency, initialExpense = null }) {
@@ -53,7 +54,18 @@ export function AddExpenseSheet({ isOpen, onClose, currency, initialExpense = nu
   const categories = savedCategories.length > 0 ? savedCategories : DEFAULT_CATEGORIES
   const showCustom = selectedCat === 'other' || selectedCat === 'new'
 
+  const amountValidation = useMemo(() => {
+    if (!amount || String(amount).trim() === '') return { valid: false, error: 'Enter an amount.' }
+    const minor = toMinorUnits(amount, currency)
+    return validateAmount(minor, currency)
+  }, [amount, currency])
+
+  const dateValidation = useMemo(() => {
+    return validateEntryDate(date, getTodayStr())
+  }, [date])
+
   const handleSave = async (forceSave = false) => {
+    if (!amountValidation.valid || !dateValidation.valid) return
     const minor = toMinorUnits(amount, currency)
     if (minor <= 0) return
 
@@ -78,13 +90,15 @@ export function AddExpenseSheet({ isOpen, onClose, currency, initialExpense = nu
     if (!forceSave) {
       const allCycles = await db.cycles.toArray()
       const allExpenses = await db.expenses.toArray()
-      const { sortCycles, findCycleForDate, getExpensesForCycle } = await import('../lib/cycle')
+      const { sortCycles, findCycleForDate, getCycleEndDate, getExpensesForCycle } = await import('../lib/cycle')
       const sorted = sortCycles(allCycles)
       const currentCycle = findCycleForDate(date, sorted)
+      const currentCycleIdx = currentCycle ? sorted.findIndex(c => c.id === currentCycle.id) : -1
+      const cycleSettings = await db.settings.get('cycleDay')
+      const cycleDay = cycleSettings ? cycleSettings.value : 22
+      const currentCycleEnd = currentCycleIdx >= 0 ? getCycleEndDate(currentCycleIdx, sorted, cycleDay) : null
 
-      if (currentCycle) {
-        const cycleSettings = await db.settings.get('cycleDay')
-        const cycleDay = cycleSettings ? cycleSettings.value : 22
+      if (currentCycle && currentCycleEnd && date <= currentCycleEnd) {
         const expenses = getExpensesForCycle(currentCycle, allExpenses, sorted, cycleDay)
         
         let spent = expenses.reduce((sum, e) => sum + e.amount, 0)
@@ -99,9 +113,7 @@ export function AddExpenseSheet({ isOpen, onClose, currency, initialExpense = nu
         
         if (minor > remaining) {
           const { computeSavings } = await import('../lib/savings')
-          const cycleDaySettings = await db.settings.get('cycleDay')
           const openingSavingsSettings = await db.settings.get('openingSavings')
-          const cycleDay = cycleDaySettings ? cycleDaySettings.value : 22
           const openingSavings = openingSavingsSettings ? openingSavingsSettings.value : 0
           
           const savingsObj = computeSavings(allCycles, allExpenses, openingSavings, cycleDay, getTodayStr())
@@ -111,22 +123,20 @@ export function AddExpenseSheet({ isOpen, onClose, currency, initialExpense = nu
           // a *new* expense.
           const availableSavings = Math.max(0, savingsObj.totalSaved - savingsObj.savingsBeingUsed)
           
-          let title, description, confirmText, isBlocker
+          let title, description, confirmText
           
           if (availableSavings === 0) {
-            title = "Insufficient Funds"
-            description = "You have no remaining balance and no savings available for this expense."
-            confirmText = "Okay"
-            isBlocker = true
+            title = "Overspent"
+            description = "You have no remaining balance or savings available. Saving this expense will mark this cycle as overspent."
+            confirmText = "Save anyway"
           } else {
             title = "Use Savings?"
             description = "Your balance is insufficient. This expense will require using your savings."
             confirmText = "Use savings"
-            isBlocker = false
           }
 
           setPendingSaveData(payload)
-          setConfirmState({ title, description, confirmText, isBlocker })
+          setConfirmState({ title, description, confirmText, isBlocker: false })
           return
         }
       }
@@ -168,6 +178,7 @@ export function AddExpenseSheet({ isOpen, onClose, currency, initialExpense = nu
           placeholder="0"
           value={amount}
           onChange={e => setAmount(e.target.value)}
+          error={amount ? (amountValidation.valid ? undefined : amountValidation.error) : undefined}
           className="text-2xl"
           autoFocus
         />
@@ -237,10 +248,11 @@ export function AddExpenseSheet({ isOpen, onClose, currency, initialExpense = nu
           type="date"
           value={date}
           onChange={e => setDate(e.target.value)}
+          error={dateValidation.valid ? undefined : dateValidation.error}
         />
         
         
-        <Button onClick={() => handleSave(false)} className="mt-2" disabled={!amount || toMinorUnits(amount, currency) <= 0}>
+        <Button onClick={() => handleSave(false)} className="mt-2" disabled={!amountValidation.valid || !dateValidation.valid}>
           Save Expense
         </Button>
       </div>

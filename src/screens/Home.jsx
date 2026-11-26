@@ -5,12 +5,12 @@ import { db } from '../lib/db'
 import { PageTransition } from '../components/layout/PageTransition'
 import { i18n } from '../lib/i18n'
 import { 
-  getCurrentCycle, getDaysLeft, isCycleEnded, getExpensesForCycle, 
-  suggestNextStartDate, validateStartDateEdit, sortCycles,
+  getCurrentCycle, getDaysLeft, getExpensesForCycle, 
+  validateStartDateEdit, sortCycles,
   checkLowBalance, getCycleEditAllowedRange, addDays,
-  validateAmount, isMuchLargerThanLastCycle, getDeleteCycleImpact
+  validateAmount, validateEntryDate, getLargeAmountConfirmationMessage, getDeleteCycleImpact
 } from '../lib/cycle'
-import { getTodayStr, formatMoney, formatMoneyNoDecimals, toMinorUnits, parseLocalDate, getTimeGreeting, isValidDateString, formatDate } from '../lib/format'
+import { getTodayStr, formatMoney, formatMoneyNoDecimals, toMinorUnits, toMajorUnits, parseLocalDate, getTimeGreeting } from '../lib/format'
 import { DEFAULT_CATEGORIES, resolveCategory } from '../lib/categories'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
@@ -18,6 +18,7 @@ import { StatBox } from '../components/ui/StatBox'
 import { BottomSheet } from '../components/layout/BottomSheet'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { AddExpenseSheet } from '../components/AddExpenseSheet'
+import { StartCycleSheet } from '../components/StartCycleSheet'
 import { computeSavings } from '../lib/savings'
 import { calculatePace } from '../lib/pace'
 
@@ -90,7 +91,6 @@ export function Home() {
     return getExpensesForCycle(currentCycle, allExpenses, sortedCycles, cycleDay)
   }, [currentCycle, allExpenses, sortedCycles, cycleDay])
 
-  const ended = currentCycle ? isCycleEnded(cycleIndex, sortedCycles, cycleDay, today) : false
   const daysLeft = currentCycle ? getDaysLeft(cycleIndex, sortedCycles, cycleDay, today) : 0
 
   const totalIncome = useMemo(() => {
@@ -142,20 +142,6 @@ export function Home() {
   const greeting = name ? `${greetingWord}, ${name}` : greetingWord
 
   const [isStartCycleOpen, setIsStartCycleOpen] = useState(false)
-  const [newCycleDate, setNewCycleDate] = useState('')
-  const [newCycleIncome, setNewCycleIncome] = useState('')
-
-  useEffect(() => {
-    if (isStartCycleOpen && !newCycleDate) {
-      setNewCycleDate(suggestNextStartDate(cycleDay, today))
-    }
-  }, [isStartCycleOpen, newCycleDate, cycleDay, today])
-
-  const newCycleIncomeValidation = useMemo(() => {
-    if (!newCycleIncome || newCycleIncome.trim() === '') return { valid: false, error: 'Enter the amount received.' }
-    const inc = toMinorUnits(newCycleIncome, currency)
-    return validateAmount(inc, currency)
-  }, [newCycleIncome, currency])
 
   const editIncomeValidation = useMemo(() => {
     if (!editIncome || String(editIncome).trim() === '') return { valid: false, error: 'Enter an amount.' }
@@ -169,33 +155,16 @@ export function Home() {
     return validateAmount(amt, currency)
   }, [extraAmount, currency])
 
+  const extraDateValidation = useMemo(() => {
+    return validateEntryDate(extraDate, today)
+  }, [extraDate, today])
+
   const handleStartNewCycleInit = () => {
-    setNewCycleDate(suggestNextStartDate(cycleDay, today))
-    setNewCycleIncome('')
     setIsStartCycleOpen(true)
   }
 
-  const handleStartNewCycle = async () => {
-    if (!newCycleValidation.valid || !newCycleIncomeValidation.valid) return
-    const inc = toMinorUnits(newCycleIncome, currency)
-    const lastCycle = sortedCycles.length > 0 ? sortedCycles[sortedCycles.length - 1] : null
-    const doSave = async () => {
-      await db.cycles.add({ startDate: newCycleDate, income: inc, extras: [] })
-      setIsStartCycleOpen(false)
-      setConfirmLargeAmount(null)
-    }
-    if (lastCycle && lastCycle.income > 0 && isMuchLargerThanLastCycle(inc, lastCycle.income)) {
-      setConfirmLargeAmount({
-        message: `That's much larger than last cycle (${formatMoney(lastCycle.income, currency)}). Is it correct?`,
-        onConfirm: doSave
-      })
-    } else {
-      await doSave()
-    }
-  }
-
   const handleSaveExtra = async () => {
-    if (!extraAmountValidation.valid || !currentCycle) return
+    if (!extraAmountValidation.valid || !extraDateValidation.valid || !currentCycle) return
     const amount = toMinorUnits(extraAmount, currency)
     const ref = currentCycle.income > 0 ? currentCycle.income : (sortedCycles.length > 0 ? sortedCycles[sortedCycles.length - 1].income : 0)
     const doSave = async () => {
@@ -207,9 +176,10 @@ export function Home() {
       setExtraNote('')
       setConfirmLargeAmount(null)
     }
-    if (ref > 0 && isMuchLargerThanLastCycle(amount, ref)) {
+    const largeMsg = getLargeAmountConfirmationMessage(amount, ref, currency)
+    if (largeMsg) {
       setConfirmLargeAmount({
-        message: `That's much larger than last cycle (${formatMoney(ref, currency)}). Is it correct?`,
+        message: largeMsg,
         onConfirm: doSave
       })
     } else {
@@ -227,31 +197,10 @@ export function Home() {
     return validateStartDateEdit(editDate, cycleIndex, sortedCycles, cycleDay, cycleExpenses, today)
   }, [editDate, cycleIndex, sortedCycles, cycleDay, cycleExpenses, today])
 
-  const newCycleRange = useMemo(() => {
-    const latest = sortedCycles.length > 0 ? sortedCycles[sortedCycles.length - 1] : null
-    const min = latest ? addDays(latest.startDate, 1) : '2000-01-01'
-    const max = addDays(today, 7)
-    return { min, max, latest }
-  }, [sortedCycles, today])
-
-  const newCycleValidation = useMemo(() => {
-    if (!isValidDateString(newCycleDate)) return { valid: false, error: 'Enter a valid date.' }
-    if (newCycleDate < '2000-01-01') return { valid: false, error: 'Start date cannot be before 2000.' }
-    const max = addDays(today, 7)
-    if (newCycleDate > max) return { valid: false, error: 'Start date cannot be more than 7 days in the future.' }
-    if (newCycleRange.latest && newCycleDate <= newCycleRange.latest.startDate) {
-      return { 
-        valid: false, 
-        error: `Start date must be after ${formatDate(newCycleRange.latest.startDate)} (the previous cycle starts on ${formatDate(newCycleRange.latest.startDate)}).` 
-      }
-    }
-    return { valid: true, error: null }
-  }, [newCycleDate, newCycleRange, today])
-
   const handleEditCycleInit = () => {
     if (!currentCycle) return
     setEditDate(currentCycle.startDate)
-    setEditIncome(currentCycle.income / 100)
+    setEditIncome(toMajorUnits(currentCycle.income, currency).toString())
     setIsEditCycleOpen(true)
   }
 
@@ -267,9 +216,10 @@ export function Home() {
         finalizeCycleEdit(editDate)
       }
     }
-    if (prevCycle && prevCycle.income > 0 && isMuchLargerThanLastCycle(inc, prevCycle.income)) {
+    const largeMsg = getLargeAmountConfirmationMessage(inc, prevCycle?.income || 0, currency)
+    if (largeMsg) {
       setConfirmLargeAmount({
-        message: `That's much larger than last cycle (${formatMoney(prevCycle.income, currency)}). Is it correct?`,
+        message: largeMsg,
         onConfirm: () => {
           setConfirmLargeAmount(null)
           doProceed()
@@ -321,36 +271,15 @@ export function Home() {
 
   if (!settings || !allCycles || !allExpenses) return null
 
-  if (!currentCycle && allCycles.length > 0) {
-    const futureCycle = sortCycles(allCycles).find(c => c.startDate > today)
-    if (futureCycle) {
-      const d = parseLocalDate(futureCycle.startDate)
-      const formatted = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
-      return (
-        <PageTransition className="p-6">
-          <h1 className="font-serif text-2xl mb-4">{greeting}</h1>
-          <div className="bg-cream-surface dark:bg-navy-surface rounded-2xl p-6 text-center border border-navy/5 dark:border-gold/10">
-            <p className="mb-4 text-navy/70 dark:text-silver-muted">Your next cycle starts on {formatted}.</p>
-          </div>
-        </PageTransition>
-      )
-    }
-
-    return (
-      <PageTransition className="p-6">
-        <h1 className="font-serif text-2xl mb-4">{greeting}</h1>
-        <div className="bg-cream-surface dark:bg-navy-surface rounded-2xl p-6 text-center border border-navy/5 dark:border-gold/10">
-          <p className="mb-4 text-navy/70 dark:text-silver-muted">No active cycle for today.</p>
-          <Button onClick={handleStartNewCycleInit}>Start new cycle</Button>
-        </div>
-      </PageTransition>
-    )
-  }
+  const futureCycle = !currentCycle ? sortedCycles.find(c => c.startDate > today) : null
+  const futureFormatted = futureCycle
+    ? parseLocalDate(futureCycle.startDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+    : null
 
   return (
     <PageTransition className="pb-[calc(10rem+env(safe-area-inset-bottom))]">
       {/* Low Balance Banner */}
-      {isLowBalance && !ended && (
+      {currentCycle && isLowBalance && (
         <div className="bg-terracotta text-cream px-6 py-2 text-sm font-medium text-center">
           Running low on funds for this cycle.
         </div>
@@ -359,12 +288,18 @@ export function Home() {
       <div className="p-6">
         <h1 className="text-sm font-medium text-navy/70 dark:text-silver-muted mb-8">{greeting}</h1>
 
-        {ended ? (
-          <div className="bg-cream-surface dark:bg-navy-surface rounded-3xl p-6 mb-8 border border-navy/5 dark:border-gold/10">
-            <h2 className="font-serif text-2xl text-navy dark:text-gold mb-2">{i18n.home.cycleEnded}</h2>
-            <p className="text-navy/70 dark:text-silver-muted mb-6">It looks like your cycle has ended. Ready for the next one?</p>
-            <Button className="w-full" onClick={handleStartNewCycleInit}>{i18n.home.startNewCycle}</Button>
-          </div>
+        {!currentCycle ? (
+          futureCycle ? (
+            <div className="bg-cream-surface dark:bg-navy-surface rounded-2xl p-6 text-center border border-navy/5 dark:border-gold/10 mb-8">
+              <p className="mb-4 text-navy/70 dark:text-silver-muted">Your next cycle starts on {futureFormatted}.</p>
+              <Button onClick={handleStartNewCycleInit}>{i18n.home.startNewCycle}</Button>
+            </div>
+          ) : (
+            <div className="bg-cream-surface dark:bg-navy-surface rounded-2xl p-6 text-center border border-navy/5 dark:border-gold/10 mb-8">
+              <p className="mb-4 text-navy/70 dark:text-silver-muted">No active cycle for today.</p>
+              <Button onClick={handleStartNewCycleInit}>{i18n.home.startNewCycle}</Button>
+            </div>
+          )
         ) : (
           <div className="mb-8">
             {/* Main balance */}
@@ -438,7 +373,7 @@ export function Home() {
           </div>
         )}
 
-        {!pace.hide && (
+        {currentCycle && !pace.hide && (
           <>
             <div className="grid grid-cols-2 gap-3 mb-3">
               <StatBox label={i18n.home.spentToday} value={formatMoney(spentToday, currency)} />
@@ -466,58 +401,62 @@ export function Home() {
           </>
         )}
 
-        <div className="flex justify-between items-center mb-4">
-          <h2 className="font-serif text-xl text-navy dark:text-cream">{i18n.home.categoryBreakdown}</h2>
-          <button 
-            onClick={() => setIsAddExtraOpen(true)}
-            className="text-sm font-medium text-navy/60 dark:text-gold/80 hover:text-navy dark:hover:text-gold transition-colors"
-          >
-            Add extra money
-          </button>
-        </div>
+        {currentCycle && (
+          <>
+            <div className="flex justify-between items-center mb-4">
+              <h2 className="font-serif text-xl text-navy dark:text-cream">{i18n.home.categoryBreakdown}</h2>
+              <button 
+                onClick={() => setIsAddExtraOpen(true)}
+                className="text-sm font-medium text-navy/60 dark:text-gold/80 hover:text-navy dark:hover:text-gold transition-colors"
+              >
+                Add extra money
+              </button>
+            </div>
 
-        <div className="space-y-4">
-          {categoryTotals.length === 0 ? (
-            <p className="text-sm text-navy/50 dark:text-silver-muted text-center py-4 bg-cream-surface dark:bg-navy-surface rounded-xl">
-              No expenses yet.
-            </p>
-          ) : (
-            <>
-              {(showAllCategories ? categoryTotals : categoryTotals.slice(0, 5)).map(([catId, amt], i) => {
-                const percentage = Math.min(100, Math.max(0, (amt / totalSpent) * 100))
-                const catObj = resolveCategory(catId, categories)
-                const barColor = BAR_COLORS[i % BAR_COLORS.length]
-                
-                return (
-                  <div key={catId} className="bg-cream-surface dark:bg-navy-surface rounded-2xl p-4 border border-navy/5 dark:border-gold/5">
-                    <div className="flex justify-between text-sm mb-2">
-                      <span className="capitalize font-medium text-navy dark:text-cream">
-                        {catObj.emoji} {catObj.name}
-                      </span>
-                      <span className="text-navy/70 dark:text-silver-muted">{formatMoney(amt, currency)}</span>
-                    </div>
-                    <div className="h-2 bg-navy/5 dark:bg-silver/10 rounded-full overflow-hidden">
-                      <motion.div 
-                        initial={{ width: 0 }}
-                        animate={{ width: `${percentage}%` }}
-                        transition={{ duration: 0.8, ease: "easeOut" }}
-                        className={`h-full rounded-full ${barColor}`}
-                      />
-                    </div>
-                  </div>
-                )
-              })}
-              {!showAllCategories && categoryTotals.length > 5 && (
-                <button 
-                  onClick={() => setShowAllCategories(true)}
-                  className="w-full text-center py-3 text-sm font-medium text-navy/60 dark:text-gold/80 hover:text-navy dark:hover:text-gold transition-colors"
-                >
-                  Show all
-                </button>
+            <div className="space-y-4">
+              {categoryTotals.length === 0 ? (
+                <p className="text-sm text-navy/50 dark:text-silver-muted text-center py-4 bg-cream-surface dark:bg-navy-surface rounded-xl">
+                  No expenses yet.
+                </p>
+              ) : (
+                <>
+                  {(showAllCategories ? categoryTotals : categoryTotals.slice(0, 5)).map(([catId, amt], i) => {
+                    const percentage = Math.min(100, Math.max(0, (amt / totalSpent) * 100))
+                    const catObj = resolveCategory(catId, categories)
+                    const barColor = BAR_COLORS[i % BAR_COLORS.length]
+                    
+                    return (
+                      <div key={catId} className="bg-cream-surface dark:bg-navy-surface rounded-2xl p-4 border border-navy/5 dark:border-gold/5">
+                        <div className="flex justify-between text-sm mb-2">
+                          <span className="capitalize font-medium text-navy dark:text-cream">
+                            {catObj.emoji} {catObj.name}
+                          </span>
+                          <span className="text-navy/70 dark:text-silver-muted">{formatMoney(amt, currency)}</span>
+                        </div>
+                        <div className="h-2 bg-navy/5 dark:bg-silver/10 rounded-full overflow-hidden">
+                          <motion.div 
+                            initial={{ width: 0 }}
+                            animate={{ width: `${percentage}%` }}
+                            transition={{ duration: 0.8, ease: "easeOut" }}
+                            className={`h-full rounded-full ${barColor}`}
+                          />
+                        </div>
+                      </div>
+                    )
+                  })}
+                  {!showAllCategories && categoryTotals.length > 5 && (
+                    <button 
+                      onClick={() => setShowAllCategories(true)}
+                      className="w-full text-center py-3 text-sm font-medium text-navy/60 dark:text-gold/80 hover:text-navy dark:hover:text-gold transition-colors"
+                    >
+                      Show all
+                    </button>
+                  )}
+                </>
               )}
-            </>
-          )}
-        </div>
+            </div>
+          </>
+        )}
       </div>
 
       {/* Edit Cycle Sheet */}
@@ -555,55 +494,15 @@ export function Home() {
       </BottomSheet>
 
       {/* Start Cycle Sheet */}
-      <BottomSheet isOpen={isStartCycleOpen} onClose={() => setIsStartCycleOpen(false)}>
-        <h3 className="font-serif text-2xl text-navy dark:text-gold mb-6">Start new cycle</h3>
-        <div className="flex flex-col gap-6">
-          <Input 
-            label="Start Date" 
-            type="date" 
-            min={newCycleRange.min}
-            max={newCycleRange.max}
-            value={newCycleDate} 
-            onChange={e => setNewCycleDate(e.target.value)} 
-            error={newCycleValidation.valid ? undefined : newCycleValidation.error}
-          />
-          <div>
-            <Input 
-              label="Amount Received" 
-              type="number" 
-              placeholder="0" 
-              value={newCycleIncome} 
-              onChange={e => setNewCycleIncome(e.target.value)} 
-              error={newCycleIncome ? (newCycleIncomeValidation.valid ? undefined : newCycleIncomeValidation.error) : undefined}
-            />
-            {currentCycle && currentCycle.income > 0 && (
-              <button 
-                onClick={() => setNewCycleIncome((currentCycle.income / 100).toString())}
-                className="text-xs text-navy/60 dark:text-gold/80 mt-2 text-left w-full hover:underline"
-              >
-                Use previous amount: {formatMoney(currentCycle.income, currency)}
-              </button>
-            )}
-          </div>
-          <div>
-            <Button 
-              onClick={handleStartNewCycle} 
-              disabled={!newCycleValidation.valid || !newCycleIncomeValidation.valid} 
-              className="w-full mt-2"
-            >
-              Start Cycle
-            </Button>
-            {!newCycleValidation.valid && (
-              <p className="text-xs text-terracotta text-center mt-2">{newCycleValidation.error}</p>
-            )}
-            {newCycleValidation.valid && !newCycleIncomeValidation.valid && (
-              <p className="text-xs text-navy/60 dark:text-silver-muted text-center mt-2">{newCycleIncomeValidation.error}</p>
-            )}
-          </div>
-        </div>
-      </BottomSheet>
+      <StartCycleSheet
+        isOpen={isStartCycleOpen}
+        onClose={() => setIsStartCycleOpen(false)}
+        sortedCycles={sortedCycles}
+        cycleDay={cycleDay}
+        currency={currency}
+      />
 
-      {/* Add Extra Money Sheet (renamed) */}
+      {/* Add Extra Money Sheet */}
       <BottomSheet isOpen={isAddExtraOpen} onClose={() => setIsAddExtraOpen(false)}>
         <h3 className="font-serif text-2xl text-navy dark:text-gold mb-6">Add extra money</h3>
         <p className="text-sm text-navy/70 dark:text-silver-muted mb-6">Received a bonus, gift, or side income? Add it to your current cycle's budget.</p>
@@ -616,9 +515,15 @@ export function Home() {
             onChange={e => setExtraAmount(e.target.value)} 
             error={extraAmount ? (extraAmountValidation.valid ? undefined : extraAmountValidation.error) : undefined}
           />
-          <Input label="Date" type="date" value={extraDate} onChange={e => setExtraDate(e.target.value)} />
+          <Input
+            label="Date"
+            type="date"
+            value={extraDate}
+            onChange={e => setExtraDate(e.target.value)}
+            error={extraDateValidation.valid ? undefined : extraDateValidation.error}
+          />
           <Input label="Note (Optional)" value={extraNote} onChange={e => setExtraNote(e.target.value)} maxLength={100} />
-          <Button onClick={handleSaveExtra} disabled={!extraAmountValidation.valid} className="mt-2">Add to cycle</Button>
+          <Button onClick={handleSaveExtra} disabled={!extraAmountValidation.valid || !extraDateValidation.valid} className="mt-2">Add to cycle</Button>
         </div>
       </BottomSheet>
 

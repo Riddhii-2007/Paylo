@@ -5,7 +5,7 @@ import { db } from '../lib/db'
 import { 
   sortCycles, getCycleEndDate, getExpensesForCycle, validateStartDateEdit,
   getCurrentCycle, getCycleEditAllowedRange, findInvalidCycles, repairInvalidCycleDate,
-  addDays, validateAmount, isMuchLargerThanLastCycle, getDeleteCycleImpact
+  addDays, validateAmount, getLargeAmountConfirmationMessage, getDeleteCycleImpact
 } from '../lib/cycle'
 import { formatMoney, formatDate, getTodayStr, toMinorUnits, toMajorUnits } from '../lib/format'
 import { DEFAULT_CATEGORIES, resolveCategory } from '../lib/categories'
@@ -14,6 +14,7 @@ import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
 import { BottomSheet } from '../components/layout/BottomSheet'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
+import { StartCycleSheet } from '../components/StartCycleSheet'
 import { TrashIcon, EditIcon, ChevronRightIcon } from '../components/icons'
 import { computeSavings } from '../lib/savings'
 
@@ -23,6 +24,9 @@ export function Cycles() {
   const settings = useLiveQuery(() => db.settings.toArray())
 
   const [expandedId, setExpandedId] = useState(null)
+
+  // Start Cycle State
+  const [isStartCycleOpen, setIsStartCycleOpen] = useState(false)
 
   // Edit Cycle State
   const [isEditCycleOpen, setIsEditCycleOpen] = useState(false)
@@ -158,9 +162,10 @@ export function Cycles() {
       }
     }
 
-    if (prevCycle && prevCycle.income > 0 && isMuchLargerThanLastCycle(inc, prevCycle.income)) {
+    const largeMsg = getLargeAmountConfirmationMessage(inc, prevCycle?.income || 0, currency)
+    if (largeMsg) {
       setConfirmLargeAmount({
-        message: `That's much larger than last cycle (${formatMoney(prevCycle.income, currency)}). Is it correct?`,
+        message: largeMsg,
         onConfirm: () => {
           setConfirmLargeAmount(null)
           doProceed()
@@ -233,9 +238,10 @@ export function Cycles() {
       setConfirmLargeAmount(null)
     }
 
-    if (ref > 0 && isMuchLargerThanLastCycle(amt, ref)) {
+    const largeMsg = getLargeAmountConfirmationMessage(amt, ref, currency)
+    if (largeMsg) {
       setConfirmLargeAmount({
-        message: `That's much larger than last cycle (${formatMoney(ref, currency)}). Is it correct?`,
+        message: largeMsg,
         onConfirm: doSave
       })
     } else {
@@ -255,8 +261,15 @@ export function Cycles() {
   return (
     <PageTransition className="pb-[calc(7rem+env(safe-area-inset-bottom))] p-6 flex flex-col min-h-full">
       <header className="mb-6">
-        <h1 className="font-serif text-3xl text-navy dark:text-gold mb-2">Cycles</h1>
-        <p className="text-navy/70 dark:text-silver-muted text-sm">View and manage all your cycles.</p>
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h1 className="font-serif text-3xl text-navy dark:text-gold mb-2">Cycles</h1>
+            <p className="text-navy/70 dark:text-silver-muted text-sm">View and manage all your cycles.</p>
+          </div>
+          <Button onClick={() => setIsStartCycleOpen(true)} className="shrink-0 text-sm py-2 px-3">
+            Start new cycle
+          </Button>
+        </div>
 
         {/* Global savings summary */}
         {savings && (savings.totalSaved > 0 || savings.isOverspent) && (
@@ -564,6 +577,14 @@ export function Cycles() {
         danger={true}
         onConfirm={confirmDeleteAddition}
         onCancel={() => setDeleteAdditionConfirm(null)}
+      />
+
+      <StartCycleSheet
+        isOpen={isStartCycleOpen}
+        onClose={() => setIsStartCycleOpen(false)}
+        sortedCycles={sortedCycles}
+        cycleDay={cycleDay}
+        currency={currency}
       />
     </PageTransition>
   )

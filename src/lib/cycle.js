@@ -1,4 +1,4 @@
-import { parseLocalDate, formatDate, formatMoney, isValidDateString, getTodayStr } from './format.js'
+import { parseLocalDate, formatDate, formatMoney, isValidDateString, getTodayStr, toMajorUnits } from './format.js'
 
 export function sortCycles(cycles) {
   return [...cycles].sort((a, b) => a.startDate.localeCompare(b.startDate))
@@ -6,10 +6,10 @@ export function sortCycles(cycles) {
 
 export function findCycleForDate(dateStr, cycles) {
   if (!cycles || cycles.length === 0) return undefined
-  
+
   const sorted = sortCycles(cycles)
   let found = undefined
-  
+
   for (let i = 0; i < sorted.length; i++) {
     if (dateStr >= sorted[i].startDate) {
       found = sorted[i]
@@ -50,12 +50,12 @@ function resolveCycleDay(year, month, cycleDaySetting) {
 
 function getNextOccurrenceOfCycleDay(startDateStr, cycleDaySetting) {
   const start = parseLocalDate(startDateStr)
-  
+
   let y = start.getFullYear()
   let m = start.getMonth()
   let d = resolveCycleDay(y, m, cycleDaySetting)
   let next = new Date(y, m, d)
-  
+
   if (next <= start) {
     m += 1
     if (m > 11) {
@@ -65,7 +65,7 @@ function getNextOccurrenceOfCycleDay(startDateStr, cycleDaySetting) {
     d = resolveCycleDay(y, m, cycleDaySetting)
     next = new Date(y, m, d)
   }
-  
+
   const ry = next.getFullYear()
   const rm = String(next.getMonth() + 1).padStart(2, '0')
   const rd = String(next.getDate()).padStart(2, '0')
@@ -84,14 +84,14 @@ function subDays(dateStr, days) {
 export function getCycleEndDate(cycleIndex, cycles, cycleDaySetting) {
   const sorted = sortCycles(cycles)
   const cycle = sorted[cycleIndex]
-  
+
   if (!cycle) return undefined
-  
+
   // If there is a next cycle, the end date is the day before the next cycle starts
   if (cycleIndex < sorted.length - 1) {
     return subDays(sorted[cycleIndex + 1].startDate, 1)
   }
-  
+
   // For the latest cycle, project the end date
   const nextStart = getNextOccurrenceOfCycleDay(cycle.startDate, cycleDaySetting)
   return subDays(nextStart, 1)
@@ -100,15 +100,15 @@ export function getCycleEndDate(cycleIndex, cycles, cycleDaySetting) {
 export function getDaysLeft(cycleIndex, cycles, cycleDaySetting, todayStr) {
   const endDateStr = getCycleEndDate(cycleIndex, cycles, cycleDaySetting)
   if (!endDateStr) return 0
-  
+
   if (todayStr > endDateStr) return 0 // past the end date
-  
+
   const end = parseLocalDate(endDateStr)
   const today = parseLocalDate(todayStr)
-  
+
   const diffTime = end.getTime() - today.getTime()
   const diffDays = Math.round(diffTime / (1000 * 3600 * 24))
-  
+
   // Includes today
   return diffDays + 1
 }
@@ -127,24 +127,24 @@ export function getExpensesForCycle(cycle, expenses, allCycles, cycleDaySetting)
     const lastCycleEndDate = getCycleEndDate(sorted.length - 1, sorted, cycleDaySetting)
     return expenses.filter(e => e.date < firstCycleStart || e.date > lastCycleEndDate)
   }
-  
+
   const sorted = sortCycles(allCycles)
   const index = sorted.findIndex(c => c.id === cycle.id)
-  
+
   const startDate = cycle.startDate
   const endDate = getCycleEndDate(index, sorted, cycleDaySetting)
-  
+
   return expenses.filter(e => e.date >= startDate && e.date <= endDate)
 }
 
 export function suggestNextStartDate(cycleDaySetting, todayStr) {
   const today = parseLocalDate(todayStr)
-  
+
   let y = today.getFullYear()
   let m = today.getMonth()
   let d = resolveCycleDay(y, m, cycleDaySetting)
   let suggested = new Date(y, m, d)
-  
+
   if (today > suggested) {
     m += 1
     if (m > 11) {
@@ -154,7 +154,7 @@ export function suggestNextStartDate(cycleDaySetting, todayStr) {
     d = resolveCycleDay(y, m, cycleDaySetting)
     suggested = new Date(y, m, d)
   }
-  
+
   const ry = suggested.getFullYear()
   const rm = String(suggested.getMonth() + 1).padStart(2, '0')
   const rd = String(suggested.getDate()).padStart(2, '0')
@@ -223,7 +223,7 @@ export function findInvalidCycles(cycles, todayStr = getTodayStr()) {
 export function repairInvalidCycleDate(invalidCycle, allCycles, cycleDaySetting, todayStr = getTodayStr()) {
   const list = allCycles || []
   const invIdx = list.findIndex(c => c.id === invalidCycle.id)
-  
+
   // Try to find previous valid cycle before invIdx
   let prevValid = null
   const startIdx = invIdx >= 0 ? invIdx - 1 : list.length - 1
@@ -381,14 +381,14 @@ export function willExpenseExceedBalance(minorAmount, expenseDate, allCycles, al
   if (!currentCycle) return false
 
   const expenses = getExpensesForCycle(currentCycle, allExpenses, sorted, cycleDaySetting)
-  
+
   let spent = expenses.reduce((sum, e) => sum + e.amount, 0)
   spent -= initialExpenseAmount
-  
+
   const base = currentCycle.income || 0
   const extras = (currentCycle.extras || []).reduce((sum, e) => sum + e.amount, 0)
   const received = base + extras
-  
+
   const remaining = Math.max(0, received - spent)
   return minorAmount > remaining
 }
@@ -410,6 +410,20 @@ export function validateAmount(amountMinor, currency = '₹') {
   return { valid: true, error: null }
 }
 
+export function validateEntryDate(dateStr, todayStr = getTodayStr()) {
+  if (!isValidDateString(dateStr)) {
+    return { valid: false, error: 'Enter a valid date.' }
+  }
+  if (dateStr < '2000-01-01') {
+    return { valid: false, error: 'Date cannot be before 2000.' }
+  }
+  const maxDate = getOneYearFromToday(todayStr)
+  if (dateStr > maxDate) {
+    return { valid: false, error: 'Date cannot be more than 1 year in the future.' }
+  }
+  return { valid: true, error: null }
+}
+
 export function isMuchLargerThanLastCycle(amountMinor, lastCycleAmountMinor) {
   if (!lastCycleAmountMinor || typeof lastCycleAmountMinor !== 'number' || lastCycleAmountMinor <= 0) {
     return false
@@ -417,9 +431,24 @@ export function isMuchLargerThanLastCycle(amountMinor, lastCycleAmountMinor) {
   return amountMinor > 10 * lastCycleAmountMinor
 }
 
+export const NO_PREV_LARGE_AMOUNT_MAJOR = 500_000
+
+export function getLargeAmountConfirmationMessage(amountMinor, prevAmountMinor, currency = '₹') {
+  if (prevAmountMinor && typeof prevAmountMinor === 'number' && prevAmountMinor > 0) {
+    if (isMuchLargerThanLastCycle(amountMinor, prevAmountMinor)) {
+      return `That's much larger than last cycle (${formatMoney(prevAmountMinor, currency)}). Is it correct?`
+    }
+    return null
+  }
+  if (toMajorUnits(amountMinor, currency) > NO_PREV_LARGE_AMOUNT_MAJOR) {
+    return `That's a very large amount (${formatMoney(amountMinor, currency)}). Is it correct?`
+  }
+  return null
+}
+
 export function getDeleteCycleImpact(cycleToDelete, allCycles = [], allExpenses = [], cycleDaySetting = 22) {
   if (!cycleToDelete) return { orphanedExpensesCount: 0, orphanedExtrasCount: 0 }
-  
+
   const remainingCycles = allCycles.filter(c => c.id !== cycleToDelete.id)
   const orphanedExtrasCount = (cycleToDelete.extras || []).length
 
