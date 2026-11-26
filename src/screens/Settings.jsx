@@ -201,10 +201,12 @@ export function Settings() {
     // Store a PBKDF2-hashed record — never the plain PIN
     const record = await createPinRecord(newPin)
     await db.settings.put({ key: 'pin', value: record })
+    await db.settings.put({ key: 'pinLockout', value: { attempts: 0, lockedUntil: null } })
     setNewPin(''); setConfirmPin(''); setPinMode('view')
   }
   const handleRemovePin = async () => {
     await db.settings.put({ key: 'pin', value: null })
+    await db.settings.put({ key: 'pinLockout', value: { attempts: 0, lockedUntil: null } })
     setNewPin(''); setConfirmPin(''); setPinMode('view')
   }
 

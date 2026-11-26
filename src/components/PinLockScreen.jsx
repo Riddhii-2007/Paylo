@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
 import { motion, AnimatePresence } from 'motion/react'
 import { Input } from './ui/Input'
 import { Button } from './ui/Button'
@@ -15,8 +16,12 @@ export function PinLockScreen({ onUnlock }) {
   const [error, setError] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
-  // Rate-limit state — driven by processAttempt (pure function from pinAuth)
-  const [rlState, setRlState] = useState(initialRateLimitState)
+  // Rate-limit state — persisted in DB so reload or remount doesn't reset it
+  const lockoutRow = useLiveQuery(async () => {
+    const row = await db.settings.get('pinLockout')
+    return row?.value ?? initialRateLimitState()
+  })
+  const rlState = lockoutRow ?? initialRateLimitState()
   const [remaining, setRemaining] = useState(0)
   const intervalRef = useRef(null)
 
@@ -26,7 +31,7 @@ export function PinLockScreen({ onUnlock }) {
       const tick = () => {
         const left = Math.ceil((rlState.lockedUntil - Date.now()) / 1000)
         if (left <= 0) {
-          setRlState(s => ({ ...s, lockedUntil: null, attempts: 0 }))
+          db.settings.put({ key: 'pinLockout', value: initialRateLimitState() })
           setRemaining(0)
           clearInterval(intervalRef.current)
         } else {
@@ -50,9 +55,13 @@ export function PinLockScreen({ onUnlock }) {
 
     setIsSubmitting(true)
     try {
+      const storedRow = await db.settings.get('pinLockout')
+      const currentState = storedRow?.value ?? initialRateLimitState()
+      if (isLockedOut(currentState)) return
+
       const succeeded = await onUnlock(pin)
-      const { newState, result } = processAttempt(rlState, succeeded)
-      setRlState(newState)
+      const { newState, result } = processAttempt(currentState, succeeded)
+      await db.settings.put({ key: 'pinLockout', value: newState })
 
       if (result.status === 'unlocked') return
 

@@ -89,17 +89,25 @@ export async function detectBackupType(file) {
   if (file.size === 0) throw new Error('File is empty')
 
   // Check if it's plain JSON
-  try {
-    const text = await file.text()
-    const trimmed = text.trim()
-    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
-      const parsed = JSON.parse(trimmed)
-      if (parsed && typeof parsed.version !== 'undefined') {
-        return { type: 'plain', text, parsed }
+  const text = await file.text()
+  const trimmed = text.trim()
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    let parsed = null
+    let isJson = false
+    try {
+      parsed = JSON.parse(trimmed)
+      isJson = true
+    } catch (e) {
+      if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+        throw new Error('Invalid JSON format: file could not be parsed')
       }
     }
-  } catch (e) {
-    // Not valid JSON text
+    if (isJson) {
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && typeof parsed.version !== 'undefined') {
+        return { type: 'plain', text, parsed }
+      }
+      throw new Error('Missing backup version field')
+    }
   }
 
   // Check if it's binary encrypted file
@@ -125,9 +133,9 @@ export async function exportJson() {
   const backupTime = Date.now()
   await db.settings.put({ key: 'lastBackup', value: backupTime })
   
-  // Filter out PIN before exporting
+  // Filter out PIN and lockout state before exporting
   const backupSettings = settings
-    .filter(s => s.key !== 'lastBackup' && s.key !== 'pin')
+    .filter(s => s.key !== 'lastBackup' && s.key !== 'pin' && s.key !== 'pinLockout')
     .concat({ key: 'lastBackup', value: backupTime })
   
   const data = {
@@ -242,12 +250,16 @@ export async function importJson(file) {
     return {
       startDate: c.startDate,
       income: c.income,
-      extras: validExtras
+      extras: validExtras,
+      createdAt: Number.isSafeInteger(c.createdAt) ? c.createdAt : Date.now()
     }
   })
   
-  // Single transaction block
+  // Single transaction block (preserve existing PIN unless backup explicitly provides one)
   await db.transaction('rw', db.settings, db.expenses, db.cycles, async () => {
+    const existingPin = await db.settings.get('pin')
+    const existingLockout = await db.settings.get('pinLockout')
+
     await db.settings.clear()
     await db.expenses.clear()
     await db.cycles.clear()
@@ -255,6 +267,13 @@ export async function importJson(file) {
     if (validSettings.length > 0) await db.settings.bulkAdd(validSettings)
     if (validExpenses.length > 0) await db.expenses.bulkAdd(validExpenses)
     if (validCycles.length > 0) await db.cycles.bulkAdd(validCycles)
+
+    if (existingPin?.value && !validSettings.some(s => s.key === 'pin')) {
+      await db.settings.put(existingPin)
+      if (existingLockout?.value) {
+        await db.settings.put(existingLockout)
+      }
+    }
     
     await initializeSettings() // Ensure critical settings exist
   })
@@ -325,21 +344,21 @@ export async function importEncryptedJson(file, password) {
   const iv = bytes.slice(16, 28)
   const data = bytes.slice(28)
   
+  let decrypted
   try {
     const key = await getCryptoKey(password, salt)
-    const decrypted = await crypto.subtle.decrypt(
+    decrypted = await crypto.subtle.decrypt(
       { name: 'AES-GCM', iv },
       key,
       data
     )
-    
-    const decoder = new TextDecoder()
-    const jsonStr = decoder.decode(decrypted)
-    
-    const jsonBlob = new Blob([jsonStr], { type: 'application/json' })
-    await importJson(jsonBlob)
   } catch (e) {
     throw new Error('Incorrect password or corrupted file')
   }
+
+  const decoder = new TextDecoder()
+  const jsonStr = decoder.decode(decrypted)
+  const jsonBlob = new Blob([jsonStr], { type: 'application/json' })
+  await importJson(jsonBlob)
 }
 

@@ -37,9 +37,9 @@ function App() {
   const [activeTab, setActiveTab] = useHashRouter()
   useTheme()
   const { loading, settings } = useSettings()
-  const { isLocked, unlock } = usePinLock()
+  const { isLocked, pinLoading, unlock } = usePinLock()
 
-  if (loading) {
+  if (loading || pinLoading) {
     return <div className="min-h-screen bg-cream dark:bg-navy" />
   }
 
@@ -55,10 +55,18 @@ function App() {
     )
   }
 
+  if (isLocked) {
+    return (
+      <div className="mx-auto w-full max-w-[480px] h-[100vh] h-[100dvh] overflow-hidden relative border-x border-navy/5 dark:border-gold/10 flex flex-col bg-cream dark:bg-navy text-navy dark:text-cream transition-colors duration-300 transform-gpu">
+        <PwaReloadToast />
+        <PinLockScreen onUnlock={unlock} />
+      </div>
+    )
+  }
+
   return (
     <div className="mx-auto w-full max-w-[480px] h-[100vh] h-[100dvh] overflow-hidden relative border-x border-navy/5 dark:border-gold/10 flex flex-col bg-cream dark:bg-navy text-navy dark:text-cream transition-colors duration-300 transform-gpu">
       <PwaReloadToast />
-      {isLocked && <PinLockScreen onUnlock={unlock} />}
       <main className="flex-1 overflow-y-auto overflow-x-hidden relative pb-32">
         <AnimatePresence mode="wait">
           {activeTab === 'home' && <Home key="home" />}
