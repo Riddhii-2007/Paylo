@@ -1,4 +1,4 @@
-import { parseLocalDate, formatDate } from './format'
+import { parseLocalDate, formatDate, toMajorUnits, getCurrencyFractions } from './format'
 import { resolveCategory } from './categories'
 
 export function groupExpensesByDate(expenses, today) {
@@ -35,8 +35,10 @@ export function groupExpensesByDate(expenses, today) {
   })
 }
 
-export function filterExpenses(baseExpenses, filterCat, searchQuery, categories) {
+export function filterExpenses(baseExpenses, filterCat, searchQuery, categories, currency = 'INR') {
   const query = searchQuery.trim().toLowerCase()
+  const cleanNumericQuery = query.replace(/,/g, '')
+  const decimals = getCurrencyFractions(currency)
   
   return baseExpenses.filter(e => {
     const matchCat = filterCat === 'all' || e.categoryId === filterCat
@@ -46,7 +48,12 @@ export function filterExpenses(baseExpenses, filterCat, searchQuery, categories)
       const catObj = resolveCategory(e.categoryId, categories)
       const inNote = (e.note || '').toLowerCase().includes(query)
       const inCat = catObj.name.toLowerCase().includes(query)
-      const inAmount = (e.amount / 100).toString().includes(query) // rough match
+      const major = toMajorUnits(e.amount, currency)
+      const majorStr = String(major)
+      const fixedMajorStr = decimals > 0 ? major.toFixed(decimals) : String(Math.round(major))
+      const inAmount = cleanNumericQuery.length > 0 && (
+        majorStr.includes(cleanNumericQuery) || fixedMajorStr.includes(cleanNumericQuery)
+      )
       return inNote || inCat || inAmount
     }
     return true

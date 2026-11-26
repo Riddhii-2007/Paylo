@@ -71,8 +71,8 @@ export function History() {
     }
 
     // Apply Search and Filter
-    return filterExpenses(base, filterCat, searchQuery, categories)
-  }, [allExpenses, activeCycle, sortedCycles, cycleDay, searchQuery, filterCat, categories, today])
+    return filterExpenses(base, filterCat, searchQuery, categories, currency)
+  }, [allExpenses, activeCycle, sortedCycles, cycleDay, searchQuery, filterCat, categories, currency, today])
 
   const grouped = useMemo(() => groupExpensesByDate(displayedExpenses, today), [displayedExpenses, today])
 
@@ -148,7 +148,7 @@ export function History() {
             selected={filterCat === 'all'} 
             onClick={() => setFilterCat('all')} 
           />
-          {categories.map(c => (
+          {categories.filter(c => c.id !== 'other').map(c => (
             <Chip 
               key={c.id} 
               label={`${c.emoji} ${c.name}`} 
@@ -156,11 +156,16 @@ export function History() {
               onClick={() => setFilterCat(c.id)}
             />
           ))}
-          <Chip 
-            label="✨ Other" 
-            selected={filterCat === 'other'} 
-            onClick={() => setFilterCat('other')} 
-          />
+          {(() => {
+            const otherCat = categories.find(c => c.id === 'other') || { id: 'other', name: 'Other', emoji: '✨' }
+            return (
+              <Chip 
+                label={`${otherCat.emoji} ${otherCat.name}`} 
+                selected={filterCat === 'other'} 
+                onClick={() => setFilterCat('other')} 
+              />
+            )
+          })()}
         </div>
       </header>
 
