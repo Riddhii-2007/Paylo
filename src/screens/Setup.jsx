@@ -12,6 +12,7 @@ import { useTheme } from '../hooks/useTheme'
 import { getTodayStr, toMinorUnits, isValidDateString } from '../lib/format'
 import { addDays, validateAmount, getLargeAmountConfirmationMessage } from '../lib/cycle'
 import { CurrencyPickerSheet } from '../components/CurrencyPickerSheet'
+import { PayDayPickerSheet } from '../components/PayDayPickerSheet'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 
 export function Setup({ onComplete }) {
@@ -23,6 +24,7 @@ export function Setup({ onComplete }) {
   const [customCurrency, setCustomCurrency] = useState('')
   const [isCurrencyPickerOpen, setIsCurrencyPickerOpen] = useState(false)
   const [cycleDay, setCycleDay] = useState(22)
+  const [isPayDayPickerOpen, setIsPayDayPickerOpen] = useState(false)
 
   // First cycle states
   const [income, setIncome] = useState('')
@@ -143,16 +145,13 @@ export function Setup({ onComplete }) {
                 <label className="text-sm text-navy/70 dark:text-silver-muted mb-1 block">
                   {i18n.setup.cycleDayLabel}
                 </label>
-                <select
-                  value={cycleDay}
-                  onChange={e => setCycleDay(e.target.value)}
-                  className="w-full bg-cream-surface dark:bg-navy-surface border border-navy/20 dark:border-gold/30 rounded-xl px-4 py-3 font-sans text-lg text-navy dark:text-cream focus:outline-none focus:border-gold"
+                <button
+                  type="button"
+                  onClick={() => setIsPayDayPickerOpen(true)}
+                  className="w-full bg-cream-surface dark:bg-navy-surface border border-navy/20 dark:border-gold/30 rounded-xl px-4 py-3 text-left font-sans text-lg text-navy dark:text-cream focus:outline-none focus:border-gold"
                 >
-                  {Array.from({ length: 31 }, (_, i) => i + 1).map(day => (
-                    <option key={day} value={day}>{day}</option>
-                  ))}
-                  <option value="last">Last day of the month</option>
-                </select>
+                  {cycleDay === 'last' ? 'Last day of the month' : cycleDay}
+                </button>
                 <span className="text-xs text-navy/50 dark:text-silver-muted/70">{i18n.setup.cycleDayHelp}</span>
               </div>
 
@@ -216,6 +215,13 @@ export function Setup({ onComplete }) {
             setCustomCurrency(val)
           }
         }}
+      />
+
+      <PayDayPickerSheet
+        isOpen={isPayDayPickerOpen}
+        onClose={() => setIsPayDayPickerOpen(false)}
+        selectedDay={cycleDay}
+        onSelect={(val) => setCycleDay(val)}
       />
 
       <div className="mt-8 pt-4 flex justify-between items-center">

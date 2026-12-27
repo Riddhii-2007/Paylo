@@ -15,12 +15,19 @@ import { PinLockScreen } from './components/PinLockScreen'
 import { PwaReloadToast } from './components/PwaReloadToast'
 
 // A simple hash router hook
+const VALID_TABS = new Set(['home', 'cycles', 'history', 'settings'])
+
+function resolveTab(rawHash) {
+  const tab = rawHash.replace(/^#/, '')
+  return VALID_TABS.has(tab) ? tab : 'home'
+}
+
 function useHashRouter() {
-  const [hash, setHash] = useState(() => window.location.hash.slice(1) || 'home')
+  const [hash, setHash] = useState(() => resolveTab(window.location.hash))
 
   useEffect(() => {
     const onHashChange = () => {
-      setHash(window.location.hash.slice(1) || 'home')
+      setHash(resolveTab(window.location.hash))
     }
     window.addEventListener('hashchange', onHashChange)
     return () => window.removeEventListener('hashchange', onHashChange)
