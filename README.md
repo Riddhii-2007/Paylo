@@ -24,13 +24,14 @@ All your data lives **only on your device**. Paylo uses your browser's local `In
 
 ## Important Note for iPhone / iOS Users
 1. **Install First:** Because Safari aggressively clears local storage for websites you don't visit often, **you MUST install Paylo to your Home Screen** before you start tracking. (Tap the Share icon > "Add to Home Screen").
-2. **Back up Regularly:** Go to Settings and use the "Export Backup" feature regularly to ensure you never lose your data.
+2. **Back up Regularly:** Go to Settings > Data & Backup and tap **Back up** regularly to ensure you never lose your data (even after installing, iOS may clear site data if you uninstall the app or clear Safari history/website data).
 
 ## Getting Started Locally
 1. Clone the repository
 2. Install dependencies: `npm install`
 3. Run the development server: `npm run dev`
-4. Run the test suite: `npx vitest run`
+4. Run the linter: `npm run lint`
+5. Run the test suite: `npm test`
 
 ## Deploying to GitHub Pages
 Paylo is pre-configured to be deployed anywhere, including GitHub Pages, because it uses a relative base path (`./`).
@@ -41,7 +42,8 @@ Paylo is pre-configured to be deployed anywhere, including GitHub Pages, because
 5. Once the Action completes, your site will be live at `username.github.io/repo-name/`.
 
 ## Testing & Building
-- **Test:** `npx vitest`
+- **Lint:** `npm run lint`
+- **Test:** `npm test` (watch mode: `npx vitest`)
 - **Build:** `npm run build`
 - **Preview Production Build:** `npm run preview`
 
