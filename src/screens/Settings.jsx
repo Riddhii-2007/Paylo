@@ -7,8 +7,8 @@ import { Input } from '../components/ui/Input'
 import { BottomSheet } from '../components/layout/BottomSheet'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { exportJson, importJson, exportCsv, exportEncryptedJson, importEncryptedJson, getBackupReminderStatus, detectBackupType } from '../lib/backup'
-import { getTodayStr } from '../lib/format'
+import { exportJson, importJson, exportCsv, exportEncryptedJson, importEncryptedJson, getBackupReminderStatus, getBackupDaysAgo, detectBackupType } from '../lib/backup'
+import { getTodayStr, toMajorUnits, toMinorUnits } from '../lib/format'
 import { CURRENCY_PRESETS } from '../lib/constants'
 import { CurrencyPickerSheet } from '../components/CurrencyPickerSheet'
 import { PayDayPickerSheet } from '../components/PayDayPickerSheet'
@@ -77,9 +77,6 @@ export function Settings() {
       const catSetting = settingsArr.find(s => s.key === 'categories')
       setCategories(catSetting?.value || DEFAULT_CATEGORIES)
 
-      const lbSetting = settingsArr.find(s => s.key === 'lowBalanceWarning')
-      setLowBalanceStr(lbSetting?.value ? (lbSetting.value / 100).toString() : '')
-
       const pinSett = settingsArr.find(s => s.key === 'pin')
       setCurrentPin(pinSett?.value || '')
 
@@ -96,11 +93,14 @@ export function Settings() {
         setCustomCurrency(curr)
       }
 
+      const lbSetting = settingsArr.find(s => s.key === 'lowBalanceWarning')
+      setLowBalanceStr(lbSetting?.value ? toMajorUnits(lbSetting.value, curr).toString() : '')
+
       const cdSett = settingsArr.find(s => s.key === 'cycleDay')
       setCycleDay(cdSett?.value ?? 22)
 
       const osSett = settingsArr.find(s => s.key === 'openingSavings')
-      setOpeningSavingsStr(osSett?.value ? (osSett.value / 100).toString() : '')
+      setOpeningSavingsStr(osSett?.value ? toMajorUnits(osSett.value, curr).toString() : '')
     }
   }, [settingsArr])
 
@@ -166,15 +166,17 @@ export function Settings() {
 
   // ---------- Low Balance ----------
   const handleSaveLowBalance = async () => {
+    const activeCurrency = customCurrency || currency || '₹'
     if (!lowBalanceStr) { await db.settings.put({ key: 'lowBalanceWarning', value: null }); setLowBalanceSaved(true); return }
     const val = parseFloat(lowBalanceStr)
     if (isNaN(val) || val < 0) return
-    await db.settings.put({ key: 'lowBalanceWarning', value: Math.round(val * 100) })
+    await db.settings.put({ key: 'lowBalanceWarning', value: toMinorUnits(lowBalanceStr, activeCurrency) })
     setLowBalanceSaved(true)
   }
 
   // ---------- Opening Savings ----------
   const handleSaveOpeningSavings = async () => {
+    const activeCurrency = customCurrency || currency || '₹'
     if (!openingSavingsStr || openingSavingsStr === '0') {
       await db.settings.put({ key: 'openingSavings', value: 0 })
       return
@@ -184,7 +186,7 @@ export function Settings() {
       setSavingsError('Opening savings must be a non-negative number.')
       return 
     }
-    await db.settings.put({ key: 'openingSavings', value: Math.round(val * 100) })
+    await db.settings.put({ key: 'openingSavings', value: toMinorUnits(openingSavingsStr, activeCurrency) })
   }
 
   // ---------- PIN ----------
@@ -304,7 +306,6 @@ export function Settings() {
   const handleConfirmReset = async () => {
     await Promise.all([db.settings.clear(), db.cycles.clear(), db.expenses.clear()])
     localStorage.removeItem('theme')
-    localStorage.removeItem('last-backup')
   }
 
   if (!settingsArr) return null
@@ -340,7 +341,7 @@ export function Settings() {
           <div>
             <label className="text-sm font-medium text-navy/80 dark:text-cream block mb-1">Your Name</label>
             <Input
-              placeholder="e.g. Riddhi"
+              placeholder="Your name"
               value={name}
               onChange={e => setName(e.target.value)}
               onBlur={handleSaveName}
@@ -432,7 +433,10 @@ export function Settings() {
               if (status === 'never') return "You haven't backed up your data yet. We recommend exporting a backup."
               if (status === 'today') return 'Last backup: Today'
               if (status === 'yesterday') return 'Last backup: Yesterday'
-              if (status === 'overdue') return <span className="text-terracotta font-medium">Last backup: {status}. It's been a while — back up soon!</span>
+              if (status === 'overdue') {
+                const daysAgo = getBackupDaysAgo(lbSetting?.value)
+                return <span className="text-terracotta font-medium">Last backup: {daysAgo} days ago. It's been a while — back up soon!</span>
+              }
               return `Last backup: ${status}`
             })()}
           </p>

@@ -11,9 +11,14 @@ const MAX_FILE_SIZE = 5 * 1024 * 1024 // 5MB
  * @param {number|null} lastBackupTimestamp  ms since epoch, or null
  * @returns {'never'|'today'|'yesterday'|'overdue'|string}
  */
+export function getBackupDaysAgo(lastBackupTimestamp) {
+  if (!lastBackupTimestamp) return null
+  return Math.floor((Date.now() - lastBackupTimestamp) / (1000 * 3600 * 24))
+}
+
 export function getBackupReminderStatus(lastBackupTimestamp) {
   if (!lastBackupTimestamp) return 'never'
-  const daysAgo = Math.floor((Date.now() - lastBackupTimestamp) / (1000 * 3600 * 24))
+  const daysAgo = getBackupDaysAgo(lastBackupTimestamp)
   if (daysAgo === 0) return 'today'
   if (daysAgo === 1) return 'yesterday'
   if (daysAgo >= 14) return 'overdue'

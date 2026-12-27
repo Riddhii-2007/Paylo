@@ -80,7 +80,6 @@ export function PinLockScreen({ onUnlock }) {
     try {
       await Promise.all([db.settings.clear(), db.cycles.clear(), db.expenses.clear()])
       localStorage.removeItem('theme')
-      localStorage.removeItem('last-backup')
       // Full reload: all React state resets, DB is empty → Setup screen appears,
       // PinLockScreen is never rendered because setupComplete is falsy.
       window.location.reload()
